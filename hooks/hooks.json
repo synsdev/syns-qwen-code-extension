@@ -1,0 +1,33 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "^(startup|resume|clear)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/syns-hook.mjs\" start \"qwen code session\"",
+            "name": "syns-session-start",
+            "description": "Install and authenticate Syns if needed, then pull the current repository.",
+            "timeout": 3600000,
+            "statusMessage": "Setting up Syns and pulling repository"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/syns-hook.mjs\" push \"qwen code session\"",
+            "name": "syns-stop",
+            "description": "Push the current Syns repository when Qwen finishes its response.",
+            "timeout": 120000,
+            "statusMessage": "Pushing Syns repository"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,5 +1,5 @@
 {
   "name": "syns",
-  "version": "0.1.0",
-  "description": "Install and authenticate the Syns CLI, pull on Qwen Code session start, and push whenever Qwen finishes a response."
+  "version": "0.2.0",
+  "description": "Pull the current Syns repository when a Qwen Code session starts and sync it when every response completes."
 }

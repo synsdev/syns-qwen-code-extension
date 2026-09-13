@@ -6,10 +6,20 @@ A [Qwen Code](https://github.com/QwenLM/qwen-code) extension for the [Syns](http
 
 | Qwen Code event | Action |
 |:--|:--|
-| `SessionStart` | Install/authenticate Syns if needed, then `syns pull --if-repo` |
-| `Stop` | `syns push --if-repo -m "<message>"` |
+| `SessionStart` | Installs `syns` if it is missing, then `syns pull --if-repo` |
+| `Stop` | `syns sync --if-repo` — brings in the repository head and publishes everything written in the folder |
 
-`Stop` fires once when Qwen is ready to conclude a response. An empty Syns working tree produces no commit.
+`Stop` fires once when Qwen is ready to conclude a response. A response that changed nothing publishes nothing.
+
+Each hook is one command line in `hooks/hooks.json`, with no script behind it. It runs the command a person would run, and only turns the CLI's exit code into Qwen Code's hook answer:
+
+| `syns` exits | `SessionStart` | `Stop` |
+|:--|:--|:--|
+| `0`: synced, no changes, or not a Syns folder | nothing | nothing |
+| `4`: resolution required | the CLI's instruction, added to the session context by current Qwen Code (older releases drop it) | exit `2`: Qwen is sent back with the CLI's instruction |
+| anything else: a credential or permission failure, an unreachable server, a validation failure, attention required | a warning with the CLI's own line | a warning with the CLI's own line; Qwen is not continued |
+
+Nothing publishes past a moved head until the agent runs `syns resolution continue`. `Stop` sends Qwen back every time sync reports a resolution. The CLI bounds the rounds and ends with attention required, and Qwen Code itself stops honouring a blocked stop after 8 in a row.
 
 ## Install
 
@@ -17,29 +27,35 @@ A [Qwen Code](https://github.com/QwenLM/qwen-code) extension for the [Syns](http
 qwen extensions install https://github.com/synsdev/syns-qwen-code-extension
 ```
 
-Restart Qwen Code after command-line installation. On the next startup, the extension:
-
-1. installs the Syns CLI from `https://install.syns.dev/install.sh` when `syns` is missing (macOS and Linux),
-2. locates a newly installed binary by absolute path, so no shell restart is needed,
-3. checks `syns whoami` and, when needed, starts `syns login`, which opens the browser and waits for device authorization,
-4. pulls the current repository and pushes when each response completes.
+Restart Qwen Code after command-line installation, and sign in once with `syns login`. The extension does not sign in for you. Until you do, each response warns that authentication is required.
 
 Qwen Code extensions run with the user's permissions. Review the extension before installing it.
 
+## Provenance
+
+Every publication records who published it. The hooks set `SYNS_INTEGRATION=qwen-code`, `SYNS_RUN` (the session id) and `SYNS_TRIGGER` (`start` or `finish`). Each is only a default: a value you set in your environment always wins. `SYNS_TASK`, if you set it, is sent alongside.
+
+## Requirements
+
+- Syns CLI 0.3.0 or newer (`syns upgrade`).
+- macOS and Linux. The hook lines are POSIX shell.
+
 ## Behavior contract
 
-- Outside a Syns repository, pull and push are silent successful no-ops through `--if-repo`.
-- Commands run in the hook event's current working directory; automatic pushes use the message `qwen code session`.
-- Failures are reported as non-blocking system messages; they do not block or retry the agent.
-- A push never starts installation or login. If startup setup did not succeed, it skips silently.
-- Automatic installation supports macOS and Linux; Windows users must install `syns` separately.
-- The extension adds no tools, commands, skills, context, plan sharing, telemetry, or shared adapter layer.
+- Outside a Syns repository both hooks are silent successful no-ops.
+- A successful pull or sync prints nothing.
+- Only a resolution continues the agent; every other failure is a warning.
+- Commands run in the hook event's working directory.
+- `SYNS_PUSH_MESSAGE` is no longer read: `syns sync` takes no commit message.
+- The extension adds no tools, commands, skills, context files, plan sharing, telemetry or adapter layer.
 
 ## Development
 
 ```bash
-node --test test/*.test.mjs
+node --test "test/*.test.mjs"
 ```
+
+The tests run each hook line through every POSIX shell on the machine against a stand-in `syns`.
 
 ## License
 

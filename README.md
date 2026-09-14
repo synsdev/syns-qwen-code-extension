@@ -19,7 +19,7 @@ Each hook is one command line in `hooks/hooks.json`, with no script behind it. I
 | `4`: resolution required | the CLI's instruction, added to the session context by current Qwen Code (older releases drop it) | exit `2`: Qwen is sent back with the CLI's instruction |
 | anything else: a credential or permission failure, an unreachable server, a validation failure, attention required | a warning with the CLI's own line | a warning with the CLI's own line; Qwen is not continued |
 
-Nothing publishes past a moved head until the agent runs `syns resolution continue`. `Stop` sends Qwen back every time sync reports a resolution. The CLI bounds the rounds and ends with attention required, and Qwen Code itself stops honouring a blocked stop after 8 in a row.
+Nothing publishes past a moved head until the agent runs `syns resolution continue`. `Stop` sends Qwen back once per turn. If Qwen stops again in the same turn with the resolution unfinished, the hook warns you instead, and your next prompt starts over. Qwen Code 0.23.3 reports every stop as one a hook already sent back, so on that release the hook only warns; Qwen Code's main branch reports it correctly.
 
 ## Install
 

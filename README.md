@@ -47,7 +47,7 @@ Every publication records who published it. The hooks set `SYNS_INTEGRATION=qwen
 - Only a resolution continues the agent; every other failure is a warning.
 - Commands run in the hook event's working directory.
 - `SYNS_PUSH_MESSAGE` is no longer read: `syns sync` takes no commit message.
-- The extension adds no tools, commands, skills, context files, plan sharing, telemetry or adapter layer.
+- The extension adds no tools, commands, skills, context files, telemetry or adapter layer.
 
 ## Development
 

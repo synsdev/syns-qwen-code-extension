@@ -24,6 +24,8 @@ const HOST = {
   envFile: false,
   // whether a continuation turn is also recognised by its prompt carrying the instruction
   promptSignal: false,
+  // how the start hook names `syns guide` in a Syns folder: "plain" stdout, or "json" additionalContext at exit 0 alone
+  guideLine: "plain",
 };
 
 const hooks = JSON.parse(readFileSync(new URL(HOST.hooksFile, import.meta.url), "utf8")).hooks;
@@ -42,6 +44,14 @@ const INSTRUCTION = [
 
 const SILENT = { code: 0, stdout: "", stderr: "" };
 
+const LINE = "This folder is a Syns workspace, shown on syns.dev. Before you build or change its pages, run `syns guide`.";
+const PULLED = "Pulled alice/proj: 1 downloaded, 2 unchanged, 0 deleted\n";
+
+/** What a start that lands in a Syns folder writes to stdout: the line naming `syns guide`. */
+const NAMED = HOST.guideLine === "json"
+  ? `${JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: LINE } })}\n`
+  : `${LINE}\n`;
+
 function sandbox() {
   const root = mkdtempSync(join(tmpdir(), "syns-hooks-"));
   const withCli = join(root, "bin");
@@ -52,6 +62,8 @@ function sandbox() {
     chmodSync(join(dir, name), 0o755);
   };
   script(withCli, "syns", [
+    // `syns guide --help`: whether this CLI has the command, answered apart from the pull and the sync
+    `if [ "$1" = guide ]; then printf '%s\\n' "$*" >> '${root}/guide-calls'; exit "$(cat '${root}/guide-code')"; fi`,
     `printf 'args=%s\\nintegration=%s\\nrun=%s\\ntrigger=%s\\n' "$*" "$SYNS_INTEGRATION" "$SYNS_RUN" "$SYNS_TRIGGER" > '${root}/call'`,
     `cat '${root}/stdout'`,
     `cat '${root}/stderr' >&2`,
@@ -60,8 +72,16 @@ function sandbox() {
   // a start hook with no CLI must never reach the real installer
   for (const dir of [withCli, withoutCli]) script(dir, "curl", ["exit 1"]);
 
+  writeFileSync(join(root, "guide-code"), "0");
   return {
     root,
+    /** The exit of `syns guide --help`: 0 on a CLI that has the command, 2 on one that does not. */
+    guide(code) {
+      writeFileSync(join(root, "guide-code"), String(code));
+    },
+    guideCalls() {
+      return existsSync(join(root, "guide-calls")) ? readFileSync(join(root, "guide-calls"), "utf8").trim().split("\n") : [];
+    },
     answer(code, stdout = "", stderr = "") {
       writeFileSync(join(root, "code"), String(code));
       writeFileSync(join(root, "stdout"), stdout);
@@ -129,13 +149,31 @@ for (const shell of SHELLS) {
     assert.deepEqual(box.run(FINISH, { shell }), SILENT);
   });
 
-  test(name("a start that lands or skips writes nothing to either stream and exits 0"), () => {
+  test(name("a start that lands in a Syns folder names syns guide, and nothing else"), () => {
     const box = sandbox();
-    box.answer(0, "Pulled alice/proj: 1 downloaded, 2 unchanged, 0 deleted\n", "  downloaded: notes.md\n");
-    assert.deepEqual(box.run(START, { shell }), SILENT);
+    box.answer(0, PULLED, "  downloaded: notes.md\n");
+    assert.deepEqual(box.run(START, { shell }), { code: 0, stdout: NAMED, stderr: "" });
     assert.equal(box.call().args, "pull --if-repo");
-    box.answer(0);
+    assert.deepEqual(box.guideCalls(), ["guide --help"]);
+  });
+
+  test(name("a start outside a Syns folder writes nothing to either stream and exits 0"), () => {
+    const box = sandbox();
+    box.answer(0); // the no-repository skip: no output on either stream
     assert.deepEqual(box.run(START, { shell }), SILENT);
+    assert.deepEqual(box.guideCalls(), []);
+  });
+
+  test(name("a CLI without syns guide gets no line"), () => {
+    const box = sandbox();
+    box.guide(2);
+    box.answer(0, PULLED);
+    assert.deepEqual(box.run(START, { shell }), SILENT);
+    box.answer(4, `${INSTRUCTION}\n`, "error: resolution required for alice/proj (recovery id rec-1)\n");
+    const pending = box.run(START, { shell });
+    assert.equal(pending.code, 0);
+    assert.ok(!pending.stdout.includes(LINE), pending.stdout);
+    assert.ok(pending.stdout.includes(INSTRUCTION), pending.stdout);
   });
 
   test(name("resolution required at finish continues the agent once per turn"), () => {
@@ -167,6 +205,15 @@ for (const shell of SHELLS) {
     assert.equal(result.stderr, "");
     assert.ok(result.stdout.startsWith("A Syns resolution is pending in this folder. Finish it before new work.\n\n"), result.stdout);
     assert.ok(result.stdout.includes(INSTRUCTION), result.stdout);
+    if (HOST.guideLine === "plain") {
+      // the instruction, a blank line, then the line naming `syns guide`
+      assert.ok(result.stdout.endsWith(`\n\n${LINE}\n`), result.stdout);
+      assert.ok(result.stdout.indexOf(INSTRUCTION) < result.stdout.indexOf(LINE), result.stdout);
+      assert.equal(result.stdout.split(LINE).length, 2, result.stdout);
+    } else {
+      // plain text is shown to the person, not the model: the line rides exit 0 alone
+      assert.ok(!result.stdout.includes(LINE), result.stdout);
+    }
   });
 
   test(name("each failure is reported to the person and never continues the agent"), () => {

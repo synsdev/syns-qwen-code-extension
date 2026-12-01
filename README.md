@@ -15,8 +15,8 @@ Each hook is one command line in `hooks/hooks.json`, with no script behind it. I
 
 | `syns` exits | `SessionStart` | `Stop` |
 |:--|:--|:--|
-| `0`: synced, no changes, or not a Syns folder | nothing | nothing |
-| `4`: resolution required | the CLI's instruction, added to the session context by current Qwen Code (older releases drop it) | exit `2`: Qwen is sent back with the CLI's instruction |
+| `0`: synced, no changes, or not a Syns folder | in a Syns folder, one line naming `syns guide`, added to the session context by current Qwen Code (older releases drop it); elsewhere nothing | nothing |
+| `4`: resolution required | the CLI's instruction, then the line naming `syns guide`, added to the session context by current Qwen Code (older releases drop it) | exit `2`: Qwen is sent back with the CLI's instruction |
 | anything else: a credential or permission failure, an unreachable server, a validation failure, attention required | a warning with the CLI's own line | a warning with the CLI's own line; Qwen is not continued |
 
 Nothing publishes past a moved head until the agent runs `syns resolution continue`. `Stop` sends Qwen back once per turn. If Qwen stops again in the same turn with the resolution unfinished, the hook warns you instead, and your next prompt starts over. Qwen Code 0.23.3 reports every stop as one a hook already sent back, so on that release the hook only warns; Qwen Code's main branch reports it correctly.
@@ -43,7 +43,7 @@ Every publication records who published it. The hooks set `SYNS_INTEGRATION=qwen
 ## Behavior contract
 
 - Outside a Syns repository both hooks are silent successful no-ops.
-- A successful pull or sync prints nothing.
+- A successful pull or sync prints nothing but, in a Syns folder, one line naming `syns guide` (session start only, and only where the CLI has that command).
 - Only a resolution continues the agent; every other failure is a warning.
 - Commands run in the hook event's working directory.
 - `SYNS_PUSH_MESSAGE` is no longer read: `syns sync` takes no commit message.

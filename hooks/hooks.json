@@ -10,7 +10,7 @@
             "description": "Install Syns if it is missing, then pull the current repository.",
             "timeout": 600000,
             "statusMessage": "Pulling Syns repository",
-            "command": "command -v syns >/dev/null 2>&1 || curl -fsSL https://install.syns.dev/install.sh | sh >/dev/null 2>&1; command -v syns >/dev/null 2>&1 || exit 0; [ -n \"$SYNS_INTEGRATION\" ] || SYNS_INTEGRATION=qwen-code; [ -n \"$SYNS_RUN\" ] || SYNS_RUN=$QWEN_CODE_SESSION_ID; [ -n \"$SYNS_TRIGGER\" ] || SYNS_TRIGGER=start; export SYNS_INTEGRATION SYNS_RUN SYNS_TRIGGER; o=$(syns pull --if-repo 2>&1); c=$?; [ $c -eq 0 ] && exit 0; [ $c -eq 4 ] && { printf 'A Syns resolution is pending in this folder. Finish it before new work.\\n\\n%s\\n' \"$o\"; exit 0; }; printf '%s\\n' \"$o\" >&2; exit 1"
+            "command": "command -v syns >/dev/null 2>&1 || curl -fsSL https://install.syns.dev/install.sh | sh >/dev/null 2>&1; command -v syns >/dev/null 2>&1 || exit 0; [ -n \"$SYNS_INTEGRATION\" ] || SYNS_INTEGRATION=qwen-code; [ -n \"$SYNS_RUN\" ] || SYNS_RUN=$QWEN_CODE_SESSION_ID; [ -n \"$SYNS_TRIGGER\" ] || SYNS_TRIGGER=start; export SYNS_INTEGRATION SYNS_RUN SYNS_TRIGGER; o=$(syns pull --if-repo 2>&1); c=$?; l='This folder is a Syns workspace, shown on syns.dev. Before you build or change its pages, run `syns guide`.'; [ $c -eq 0 ] && { [ -n \"$o\" ] && syns guide --help >/dev/null 2>&1 && printf '%s\\n' \"$l\"; exit 0; }; [ $c -eq 4 ] && { printf 'A Syns resolution is pending in this folder. Finish it before new work.\\n\\n%s\\n' \"$o\"; syns guide --help >/dev/null 2>&1 && printf '\\n%s\\n' \"$l\"; exit 0; }; printf '%s\\n' \"$o\" >&2; exit 1"
           }
         ]
       }

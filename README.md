@@ -24,12 +24,12 @@ Nothing publishes past a moved head until the agent runs `syns resolution contin
 ## Install
 
 ```bash
-qwen extensions install https://github.com/synsdev/syns-qwen-code-extension
+qwen extensions install https://github.com/synsdev/syns-qwen-code-extension --consent
 ```
 
 Restart Qwen Code after command-line installation, and sign in once with `syns login`. The extension does not sign in for you. Until you do, each response warns that authentication is required.
 
-Qwen Code extensions run with the user's permissions. Review the extension before installing it.
+`--consent` accepts Qwen Code's install question up front, so the line also runs where no one can answer it, such as an agent's shell. Qwen Code extensions run with the user's permissions. Review the extension before installing it.
 
 ## Provenance
 

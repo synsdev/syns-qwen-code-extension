@@ -1,5 +1,5 @@
 {
   "name": "syns",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Pull the current Syns repository when a Qwen Code session starts and sync it when every response completes."
 }

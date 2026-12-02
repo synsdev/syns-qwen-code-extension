@@ -39,6 +39,7 @@ Every publication records who published it. The hooks set `SYNS_INTEGRATION=qwen
 
 - Syns CLI 0.3.0 or newer (`syns upgrade`).
 - macOS and Linux. The hook lines are POSIX shell.
+- The hooks find `syns` on your `PATH`, else where the installer puts it: `$SYNS_INSTALL_DIR/bin`, `$CARGO_HOME/bin` (or `~/.cargo/bin`), then `~/.local/bin`. So a session started from a shell opened before the install still pulls and syncs. Qwen Code gives hooks no way to change the agent's own `PATH`: there, `syns` works once Qwen Code starts from a shell opened after the install.
 
 ## Behavior contract
 

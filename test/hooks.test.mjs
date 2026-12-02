@@ -6,7 +6,7 @@
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -62,6 +62,8 @@ function sandbox() {
     chmodSync(join(dir, name), 0o755);
   };
   script(withCli, "syns", [
+    // where each run found the CLI
+    `printf '%s\\n' "$0" >> '${root}/ran'`,
     // `syns guide --help`: whether this CLI has the command, answered apart from the pull and the sync
     `if [ "$1" = guide ]; then printf '%s\\n' "$*" >> '${root}/guide-calls'; exit "$(cat '${root}/guide-code')"; fi`,
     `printf 'args=%s\\nintegration=%s\\nrun=%s\\ntrigger=%s\\n' "$*" "$SYNS_INTEGRATION" "$SYNS_RUN" "$SYNS_TRIGGER" > '${root}/call'`,
@@ -69,8 +71,11 @@ function sandbox() {
     `cat '${root}/stderr' >&2`,
     `exit "$(cat '${root}/code')"`,
   ]);
-  // a start hook with no CLI must never reach the real installer
-  for (const dir of [withCli, withoutCli]) script(dir, "curl", ["exit 1"]);
+  // a start hook with no CLI must never reach the real installer: the stand-in counts each call and serves
+  // `installer` when a test has written one, else fails
+  for (const dir of [withCli, withoutCli]) {
+    script(dir, "curl", [`printf x >> '${root}/curl-calls'`, `[ -f '${root}/installer' ] || exit 1`, `cat '${root}/installer'`]);
+  }
 
   writeFileSync(join(root, "guide-code"), "0");
   return {
@@ -78,6 +83,28 @@ function sandbox() {
     /** The exit of `syns guide --help`: 0 on a CLI that has the command, 2 on one that does not. */
     guide(code) {
       writeFileSync(join(root, "guide-code"), String(code));
+    },
+    /** Puts the stand-in CLI into `dir` too, the way the installer leaves it there. */
+    place(dir) {
+      mkdirSync(dir, { recursive: true });
+      copyFileSync(join(withCli, "syns"), join(dir, "syns"));
+      chmodSync(join(dir, "syns"), 0o755);
+    },
+    /** Makes the stand-in installer drop the CLI into `dir`. */
+    installer(dir) {
+      writeFileSync(join(root, "installer"), `printf '%s\\n' "$PATH" > '${root}/installer-path' && mkdir -p '${dir}' && cp '${join(withCli, "syns")}' '${dir}/syns'\n`);
+    },
+    /** The PATH the installer last ran with: it edits the shell profiles only for a folder not on it. */
+    installerPath() {
+      return readFileSync(join(root, "installer-path"), "utf8").trim();
+    },
+    /** How many times a hook fetched the installer. */
+    installs() {
+      return existsSync(join(root, "curl-calls")) ? readFileSync(join(root, "curl-calls"), "utf8").length : 0;
+    },
+    /** The CLI each run used, in order. */
+    ran() {
+      return existsSync(join(root, "ran")) ? readFileSync(join(root, "ran"), "utf8").trim().split("\n") : [];
     },
     guideCalls() {
       return existsSync(join(root, "guide-calls")) ? readFileSync(join(root, "guide-calls"), "utf8").trim().split("\n") : [];
@@ -261,6 +288,54 @@ for (const shell of SHELLS) {
     }
   });
 
+  // Where the installer puts the CLI, none of them on the PATH of a shell opened before the install.
+  const installed = {
+    "~/.cargo/bin": (root) => ({ dir: join(root, ".cargo", "bin"), env: {} }),
+    "$CARGO_HOME/bin": (root) => ({ dir: join(root, "cargo-home", "bin"), env: { CARGO_HOME: join(root, "cargo-home") } }),
+    "$SYNS_INSTALL_DIR/bin": (root) => ({ dir: join(root, "syns-home", "bin"), env: { SYNS_INSTALL_DIR: join(root, "syns-home") } }),
+    "~/.local/bin": (root) => ({ dir: join(root, ".local", "bin"), env: {} }),
+  };
+  for (const [where, at] of Object.entries(installed)) {
+    test(name(`a CLI in ${where}, off PATH, is found: start pulls and finish syncs`), () => {
+      const box = sandbox();
+      const { dir, env } = at(box.root);
+      box.place(dir);
+      box.answer(0, PULLED);
+      assert.deepEqual(box.run(START, { shell, env, cli: false }), { code: 0, stdout: NAMED, stderr: "" });
+      assert.equal(box.call().args, "pull --if-repo");
+      box.answer(0, "Synced alice/proj: published 1a2b3c4d (version 2)\n");
+      assert.deepEqual(box.run(FINISH, { shell, env, cli: false }), SILENT);
+      assert.equal(box.call().args, "sync --if-repo");
+      assert.deepEqual([...new Set(box.ran())], [join(dir, "syns")]);
+      assert.equal(box.installs(), 0);
+    });
+  }
+
+  test(name("a start that installs the CLI runs it in the same hook, and the next start does not install again"), () => {
+    const box = sandbox();
+    const dir = join(box.root, ".cargo", "bin");
+    box.installer(dir);
+    box.answer(0, PULLED);
+    assert.deepEqual(box.run(START, { shell, cli: false }), { code: 0, stdout: NAMED, stderr: "" });
+    assert.equal(box.call().args, "pull --if-repo");
+    assert.equal(box.installs(), 1);
+    // the installer sees the hook's own PATH, without the folders the hook looks in, so it still edits the profiles
+    assert.equal(box.installerPath(), `${join(box.root, "bare")}:/usr/bin:/bin`);
+    assert.deepEqual(box.run(START, { shell, cli: false }), { code: 0, stdout: NAMED, stderr: "" });
+    assert.equal(box.installs(), 1);
+    assert.deepEqual([...new Set(box.ran())], [join(dir, "syns")]);
+  });
+
+  test(name("a CLI on PATH wins over one in ~/.cargo/bin"), () => {
+    const box = sandbox();
+    box.place(join(box.root, ".cargo", "bin"));
+    box.answer(0, PULLED);
+    assert.deepEqual(box.run(START, { shell }), { code: 0, stdout: NAMED, stderr: "" });
+    box.answer(0);
+    assert.deepEqual(box.run(FINISH, { shell }), SILENT);
+    assert.deepEqual([...new Set(box.ran())], [join(box.root, "bin", "syns")]);
+  });
+
   test(name("without the CLI both hooks stay silent"), () => {
     const box = sandbox();
     assert.deepEqual(box.run(START, { shell, cli: false }), SILENT);
@@ -279,6 +354,45 @@ for (const shell of SHELLS) {
       }).stdout;
       assert.equal(read({}), "claude-code sess-1 agent");
       assert.equal(read({ SYNS_TRIGGER: "manual", SYNS_INTEGRATION: "my-rig" }), "my-rig sess-1 manual");
+      // a CLI found on PATH leaves the agent's PATH alone
+      assert.ok(!readFileSync(envFile, "utf8").includes("PATH"), readFileSync(envFile, "utf8"));
+    });
+
+    test(name("a CLI found off PATH is put on the agent's own PATH, once"), () => {
+      const box = sandbox();
+      const envFile = join(box.root, "claude-env");
+      const dir = join(box.root, ".cargo", "bin");
+      box.place(dir);
+      box.answer(0);
+      assert.deepEqual(box.run(START, { shell, cli: false, env: { CLAUDE_ENV_FILE: envFile } }), SILENT);
+      const agent = (script) => spawnSync(shell, ["-c", script], { env: { PATH: "/usr/bin:/bin", HOME: box.root }, encoding: "utf8" }).stdout;
+      assert.equal(agent(`. '${envFile}'; command -v syns; printf '%s\\n' "$PATH"`), `${join(dir, "syns")}\n/usr/bin:/bin:${dir}\n`);
+      assert.equal(agent(`. '${envFile}'; . '${envFile}'; printf '%s' "$PATH"`), `/usr/bin:/bin:${dir}`);
+    });
+
+    test(name("a folder with a quote in its name reaches the agent's PATH intact"), () => {
+      const box = sandbox();
+      const envFile = join(box.root, "claude-env");
+      const cargo = join(box.root, "o'neil's cargo");
+      box.place(join(cargo, "bin"));
+      box.answer(0);
+      assert.deepEqual(box.run(START, { shell, cli: false, env: { CLAUDE_ENV_FILE: envFile, CARGO_HOME: cargo } }), SILENT);
+      const agent = spawnSync(shell, ["-c", `. '${envFile}' && command -v syns`], { env: { PATH: "/usr/bin:/bin", HOME: box.root }, encoding: "utf8" });
+      assert.equal(agent.stdout, `${join(cargo, "bin", "syns")}\n`, agent.stderr);
+    });
+
+    test(name("a CLI installed into a folder already on PATH leaves the agent's PATH alone"), () => {
+      const box = sandbox();
+      const envFile = join(box.root, "claude-env");
+      const dir = join(box.root, ".cargo", "bin");
+      mkdirSync(dir, { recursive: true });
+      box.installer(dir);
+      box.answer(0);
+      assert.deepEqual(box.run(START, { shell, cli: false, env: { CLAUDE_ENV_FILE: envFile, PATH: `${dir}:${join(box.root, "bare")}:/usr/bin:/bin` } }), SILENT);
+      assert.equal(box.installs(), 1);
+      assert.equal(box.installerPath(), `${dir}:${join(box.root, "bare")}:/usr/bin:/bin`);
+      assert.deepEqual(box.ran(), [join(dir, "syns")]);
+      assert.ok(!readFileSync(envFile, "utf8").includes("PATH"), readFileSync(envFile, "utf8"));
     });
   }
 }
